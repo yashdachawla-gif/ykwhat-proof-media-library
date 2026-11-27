@@ -3,21 +3,22 @@
 YKWHAT Proof Media Library - Automatic Collector
 
 Reads latest news from YKWHAT - News Monitor sheet,
-searches for related images, downloads them,
-renames with the strict Proof_ naming convention,
+searches for related images using free DuckDuckGo (ddgs),
+downloads them, renames with the strict Proof_ naming convention,
 uploads to Drive, and logs into Proof Media INDEX.
 
-Fully automatic once Google Service Account + search API key are configured.
+Fully automatic once Google Service Account is configured.
+No paid API keys required.
 """
 
 import os
 import io
 import re
 import json
-import hashlib
+import time
 import logging
 from datetime import datetime, timezone
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional
 
 import requests
 from PIL import Image
@@ -25,6 +26,12 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseUpload
 from googleapiclient.errors import HttpError
+
+# DuckDuckGo metasearch (free, no API key)
+try:
+    from ddgs import DDGS
+except ImportError:
+    from duckduckgo_search import DDGS  # fallback for older name
 
 # Local config
 import sys
@@ -47,13 +54,11 @@ SCOPES = [
 
 def get_credentials():
     """Load Service Account credentials from environment or file."""
-    # GitHub Actions: secret is stored as JSON string
     sa_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
     if sa_json:
         info = json.loads(sa_json)
         return service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
 
-    # Local testing fallback
     if os.path.exists("service_account.json"):
         return service_account.Credentials.from_service_account_file(
             "service_account.json", scopes=SCOPES
@@ -73,7 +78,6 @@ def get_services():
 # --------------- Helpers ---------------
 def clean_topic(text: str, max_words: int = 3) -> str:
     """Create a clean PascalCase short topic from headline."""
-    # Remove special chars, keep letters and numbers
     text = re.sub(r"[^a-zA-Z0-9\s]", " ", text)
     words = [w for w in text.split() if len(w) > 2][:max_words]
     if not words:
@@ -81,11 +85,9 @@ def clean_topic(text: str, max_words: int = 3) -> str:
     return "".join(w.capitalize() for w in words)
 
 def make_proof_name(date_str: str, topic: str, idx: int, ext: str = "jpg") -> str:
-    """Proof_YYYY-MM-DD_Topic_ShortTitle_001.jpg"""
     return f"Proof_{date_str}_{topic}_{idx:03d}.{ext}"
 
 def is_good_image(content: bytes) -> bool:
-    """Quick quality check."""
     try:
         img = Image.open(io.BytesIO(content))
         w, h = img.size
@@ -98,8 +100,7 @@ def is_good_image(content: bytes) -> bool:
         return False
 
 # --------------- News Reading ---------------
-def get_latest_news(sheets_service, max_items: int = 8) -> List[Dict]:
-    """Read the newest rows from the News Monitor sheet."""
+def get_latest_news(sheets_service, max_items: int = 6) -> List[Dict]:
     result = sheets_service.spreadsheets().values().get(
         spreadsheetId=config.NEWS_MONITOR_SHEET_ID,
         range=f"{config.NEWS_MONITOR_SHEET_NAME}!A2:G",
@@ -111,7 +112,6 @@ def get_latest_news(sheets_service, max_items: int = 8) -> List[Dict]:
         log.warning("No news rows found in Monitor sheet")
         return []
 
-    # Newest first (sheet appears to append, so reverse)
     rows = list(reversed(rows))[:max_items]
 
     news = []
@@ -129,99 +129,52 @@ def get_latest_news(sheets_service, max_items: int = 8) -> List[Dict]:
         })
     return news
 
-# --------------- Image Search ---------------
-def search_images_google(query: str, num: int = 6) -> List[str]:
-    """Google Custom Search JSON API for images."""
-    api_key = os.environ.get("GOOGLE_CSE_API_KEY")
-    cx = os.environ.get("GOOGLE_CSE_CX")
-    if not api_key or not cx:
-        log.warning("GOOGLE_CSE_API_KEY or GOOGLE_CSE_CX missing — skipping Google search")
-        return []
-
-    url = "https://www.googleapis.com/customsearch/v1"
-    params = {
-        "key": api_key,
-        "cx": cx,
-        "q": query,
-        "searchType": "image",
-        "num": min(num, 10),
-        "safe": "active",
-        "imgSize": "large",
-        "fileType": "jpg",
-    }
+# --------------- Image Search (DuckDuckGo - free) ---------------
+def search_images_ddgs(query: str, num: int = 8) -> List[str]:
+    """Free image search via ddgs (DuckDuckGo metasearch). No API key needed."""
+    links = []
     try:
-        r = requests.get(url, params=params, timeout=15)
-        r.raise_for_status()
-        data = r.json()
-        links = []
-        for item in data.get("items", []):
-            link = item.get("link")
-            if link and link.startswith("http"):
-                links.append(link)
-        return links
+        with DDGS() as ddgs:
+            results = ddgs.images(
+                query=query,
+                region="in-en",          # India English bias
+                safesearch="moderate",
+                max_results=num,
+            )
+            for r in results:
+                # Prefer full image URL
+                url = r.get("image") or r.get("url") or r.get("thumbnail")
+                if url and url.startswith("http"):
+                    links.append(url)
+        log.info(f"  ddgs returned {len(links)} image candidates")
     except Exception as e:
-        log.error(f"Google CSE error: {e}")
-        return []
+        log.error(f"ddgs image search failed: {e}")
+    return links
 
-def search_images_serpapi(query: str, num: int = 6) -> List[str]:
-    """SerpAPI Google Images (more reliable, paid)."""
-    api_key = os.environ.get("SERPAPI_KEY")
-    if not api_key:
-        return []
-
-    url = "https://serpapi.com/search"
-    params = {
-        "engine": "google_images",
-        "q": query,
-        "api_key": api_key,
-        "num": num,
-        "imgsz": "l",
-    }
-    try:
-        r = requests.get(url, params=params, timeout=20)
-        r.raise_for_status()
-        data = r.json()
-        links = []
-        for img in data.get("images_results", [])[:num]:
-            link = img.get("original") or img.get("thumbnail")
-            if link:
-                links.append(link)
-        return links
-    except Exception as e:
-        log.error(f"SerpAPI error: {e}")
-        return []
-
-def search_images(query: str, num: int = 6) -> List[str]:
-    provider = config.SEARCH_PROVIDER.lower()
-    if provider == "serpapi":
-        return search_images_serpapi(query, num)
-    elif provider == "google":
-        return search_images_google(query, num)
-    else:
-        log.warning("No search provider configured")
-        return []
+def search_images(query: str, num: int = 8) -> List[str]:
+    return search_images_ddgs(query, num)
 
 # --------------- Download & Upload ---------------
 def download_image(url: str) -> Optional[bytes]:
     headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; YKWHAT-ProofBot/1.0)",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept": "image/webp,image/apng,image/*,*/*;q=0.8",
+        "Referer": "https://duckduckgo.com/",
     }
     try:
-        r = requests.get(url, headers=headers, timeout=20, stream=True)
+        r = requests.get(url, headers=headers, timeout=18, stream=True)
         r.raise_for_status()
         content = r.content
-        if len(content) < 10_000:  # too small
+        if len(content) < 8_000:
             return None
         if not is_good_image(content):
             return None
         return content
     except Exception as e:
-        log.debug(f"Download failed {url[:60]}... : {e}")
+        log.debug(f"Download failed {url[:70]}... : {e}")
         return None
 
-def upload_to_drive(drive_service, content: bytes, filename: str, folder_id: str, mime: str = "image/jpeg") -> Optional[str]:
-    """Upload bytes to Drive folder. Returns file ID."""
+def upload_to_drive(drive_service, content: bytes, filename: str, folder_id: str, mime: str = "image/jpeg"):
     media = MediaIoBaseUpload(io.BytesIO(content), mimetype=mime, resumable=True)
     meta = {
         "name": filename,
@@ -240,7 +193,6 @@ def upload_to_drive(drive_service, content: bytes, filename: str, folder_id: str
         return None, None
 
 def append_to_index(sheets_service, row: List[str]):
-    """Append one row to Proof Media INDEX."""
     try:
         sheets_service.spreadsheets().values().append(
             spreadsheetId=config.PROOF_INDEX_SHEET_ID,
@@ -254,24 +206,25 @@ def append_to_index(sheets_service, row: List[str]):
 
 # --------------- Main Logic ---------------
 def process_news_item(sheets, drive, item: Dict, date_str: str) -> int:
-    """Process one news headline. Returns number of proofs saved."""
     headline = item.get("headline", "").strip()
-    if not headline or len(headline) < 15:
+    if not headline or len(headline) < 12:
         return 0
 
-    log.info(f"Processing: {headline[:80]}...")
+    log.info(f"Processing: {headline[:90]}...")
 
-    # Build search query
-    query = f"{headline} India politics news photo"
+    # Better search query for political news photos
+    query = f"{headline} photo"
     topic = clean_topic(headline, max_words=3)
 
-    image_urls = search_images(query, num=config.IMAGES_PER_NEWS + 4)
+    image_urls = search_images(query, num=config.IMAGES_PER_NEWS + 5)
+    time.sleep(config.SEARCH_DELAY)  # polite delay
+
     if not image_urls:
         log.warning("No images found for this headline")
         return 0
 
     saved = 0
-    for i, url in enumerate(image_urls, start=1):
+    for url in image_urls:
         if saved >= config.IMAGES_PER_NEWS:
             break
 
@@ -279,9 +232,8 @@ def process_news_item(sheets, drive, item: Dict, date_str: str) -> int:
         if not content:
             continue
 
-        # Decide extension
         ext = "jpg"
-        if ".png" in url.lower():
+        if ".png" in url.lower().split("?")[0]:
             ext = "png"
 
         filename = make_proof_name(date_str, topic, saved + 1, ext)
@@ -290,31 +242,30 @@ def process_news_item(sheets, drive, item: Dict, date_str: str) -> int:
         if not file_id:
             continue
 
-        # Log to INDEX
         proof_id = f"P-{date_str.replace('-', '')}-{saved+1:03d}"
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
         row = [
             proof_id,
             now,
-            headline[:120],
+            headline[:140],
             url,
             "Photo",
             filename,
             "01_Photos",
             link or "",
             topic,
-            "Auto-collected",
+            "Auto-collected (ddgs)",
             "No",
             "New",
         ]
         append_to_index(sheets, row)
         saved += 1
-        log.info(f"  Saved {filename}")
+        log.info(f"  ✓ Saved {filename}")
 
     return saved
 
 def main():
-    log.info("=== YKWHAT Proof Media Collector started ===")
+    log.info("=== YKWHAT Proof Media Collector started (ddgs free search) ===")
 
     try:
         sheets, drive = get_services()

@@ -1,13 +1,13 @@
 # YKWHAT Proof Media Library
 
-**Fully automatic** collection of photos (and later clips) related to the news that appears in your **YKWHAT - News Monitor** sheet.
+**Fully automatic** collection of photos related to the news that appears in your **YKWHAT - News Monitor** sheet.
 
 ### How it works
 
 1. News Monitor sheet receives new headlines (already working).
 2. Every 4 hours a GitHub Action runs.
 3. It reads the latest headlines.
-4. It searches the internet for related high-quality photos.
+4. It searches for related photos using **free DuckDuckGo search** (`ddgs` – no API key, no limits).
 5. Downloads → renames with strict convention → uploads to your Drive.
 6. Logs every file in the **Proof Media INDEX** sheet.
 7. Arena AI can later pull from this library when making reels.
@@ -39,17 +39,17 @@ Example: `Proof_2026-11-28_Parliament_SpecialSitting_001.jpg`
 
 ## Current Status
 
-Code + GitHub Action is ready.
+Code is ready and uses free unlimited search.
 
-**You only need to do the one-time setup** described in [SETUP.md](SETUP.md).
+**You only need to add one secret** (see [SETUP.md](SETUP.md)).
 
-After that the system is 100% automatic. No manual work required.
+After that the system is 100% automatic.
 
 ---
 
 ## Quick Start
 
-1. Follow **SETUP.md** (Service Account + 3 secrets)
+1. Follow **SETUP.md** (add the single secret `GOOGLE_SERVICE_ACCOUNT_JSON`)
 2. Go to Actions → Collect Proof Media → Run workflow
 3. Check Drive + INDEX sheet
 

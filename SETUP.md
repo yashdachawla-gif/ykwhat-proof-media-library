@@ -1,89 +1,56 @@
 # One-Time Setup (Required for Full Automation)
 
-After these steps the system runs **completely automatically** every 4 hours.
-You only do this once.
+After these steps the system runs **completely automatically** every 4 hours with **zero cost** and no API limits.
 
 ---
 
-## Step 1 — Create Google Service Account
+## What is already done
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project (or use an existing one) → name it `ykwhat-proof`
-3. Enable these two APIs:
-   - **Google Drive API**
-   - **Google Sheets API**
-4. Go to **IAM & Admin → Service Accounts**
-5. Click **Create Service Account**
-   - Name: `proof-collector`
-   - Role: Editor (or at least Drive + Sheets access)
-6. After creation, open the service account → **Keys** tab → **Add Key** → JSON
-7. Download the JSON file. Keep it safe.
-
-Copy the **client_email** from the JSON (looks like `proof-collector@....iam.gserviceaccount.com`).
+- Google Service Account created (`proof-collector@ykwhat-proof.iam.gserviceaccount.com`)
+- Drive + Sheets APIs enabled
+- Sheets and Proof Media Library folder shared with the service account as Editor
 
 ---
 
-## Step 2 — Share your Drive folders & sheets with the Service Account
+## Final Step — Add the Secret in GitHub
 
-Share these with the **client_email** as **Editor**:
+1. Go to:  
+   https://github.com/yashdachawla-gif/ykwhat-proof-media-library/settings/secrets/actions
 
-- YKWHAT - News Monitor sheet  
-  https://docs.google.com/spreadsheets/d/1L5CBNjtvqcCx1RzFfzs2aUlHNq9D0CzWDISFAwOjQuM
+2. Click **New repository secret**
 
-- Proof Media INDEX sheet  
-  https://docs.google.com/spreadsheets/d/1187pm0OYz7J0JDJFiKsIGdxZ7i_6vmO2GCO2ae1tUE8
+3. Name exactly:  
+   `GOOGLE_SERVICE_ACCOUNT_JSON`
 
-- The whole folder **10 - Proof Media Library**  
-  https://drive.google.com/drive/folders/1K07F9VYiJ7gPJg9aQ41e8lFyi5kgJdE4
+4. Value: Paste the **entire** content of the JSON key file you downloaded (the one that starts with `{"type": "service_account", ...}`)
 
-(Just paste the service account email in the Share dialog.)
+5. Click **Add secret**
 
----
-
-## Step 3 — Add Secrets in GitHub
-
-Go to your repo:  
-https://github.com/yashdachawla-gif/ykwhat-proof-media-library
-
-**Settings → Secrets and variables → Actions → New repository secret**
-
-Add these secrets:
-
-| Secret Name                    | Value                                      |
-|--------------------------------|--------------------------------------------|
-| `GOOGLE_SERVICE_ACCOUNT_JSON`  | Entire content of the JSON key file you downloaded |
-| `GOOGLE_CSE_API_KEY`           | Your Google Custom Search API key (see below) |
-| `GOOGLE_CSE_CX`                | Your Custom Search Engine ID               |
-
-### How to get Google Custom Search keys (free tier available)
-
-1. Go to [Google Programmable Search Engine](https://programmablesearchengine.google.com/)
-2. Create a new search engine
-   - Search the entire web
-   - Image search: ON
-3. After creation, go to **Setup → Basic** and copy the **Search engine ID** (this is `GOOGLE_CSE_CX`)
-4. Go to [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials)
-5. Create an API key and restrict it to "Custom Search API"
-6. That key is `GOOGLE_CSE_API_KEY`
-
-(Free quota is 100 searches/day. Enough for testing. Later you can switch to SerpAPI if needed.)
+That’s the only secret needed. No Google Custom Search keys, no paid APIs.
 
 ---
 
-## Step 4 — Test it
+## Test it
 
-1. Go to the repo → **Actions** tab
-2. Select **Collect Proof Media**
-3. Click **Run workflow** → Run workflow
+1. Go to the **Actions** tab of the repo  
+   https://github.com/yashdachawla-gif/ykwhat-proof-media-library/actions
 
-Watch the logs. If everything is correct you will see proofs appearing in:
+2. Select **Collect Proof Media** on the left
+
+3. Click **Run workflow** → **Run workflow**
+
+4. Wait 1–3 minutes and open the run to see the logs.
+
+If successful you will see new files appear in:
 - Drive → 10 - Proof Media Library → 01_Photos
 - Proof Media INDEX sheet
 
-After that it runs automatically every 4 hours.
+After the first successful run, it will continue automatically every 4 hours.
 
 ---
 
-## Optional: SerpAPI (higher quality / more reliable)
+## Notes
 
-If Google CSE free quota is too low, create an account at https://serpapi.com, get an API key, and add secret `SERPAPI_KEY`. Then change `SEARCH_PROVIDER = "serpapi"` in `config.py`.
+- Search is done with the free `ddgs` library (DuckDuckGo metasearch). No API key, no daily limits.
+- A small delay is added between requests to stay polite.
+- Only photos for now (video clips can be added later if needed).

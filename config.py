@@ -13,14 +13,13 @@ CLIPS_FOLDER_ID = "11o7ZgVksT6kp-0aT6hf0GQbgFltioEid"
 INBOX_FOLDER_ID = "1dcp8Q6bUxtuyojdzcR3adUoPym9XFs9X"
 
 # How many latest news items to process per run
-MAX_NEWS_PER_RUN = 8
+MAX_NEWS_PER_RUN = 6
 
 # How many images to try to collect per news item
-IMAGES_PER_NEWS = 4
+IMAGES_PER_NEWS = 3
 
 # Minimum image size (width or height) to accept
-MIN_IMAGE_DIMENSION = 600
+MIN_IMAGE_DIMENSION = 500
 
-# Search provider: "google" or "serpapi" or "none"
-# You need the corresponding API key in GitHub Secrets
-SEARCH_PROVIDER = "google"
+# Delay between DuckDuckGo requests (seconds) - be polite
+SEARCH_DELAY = 2.5
