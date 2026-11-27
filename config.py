@@ -1,18 +1,18 @@
 # ============== CONFIGURATION ==============
-# All IDs are already set for your Drive. Do not change unless you move folders.
+# All IDs are already set for your Drive.
 
-# Google Drive / Sheets IDs (already created)
+# Google Drive / Sheets IDs
 NEWS_MONITOR_SHEET_ID = "1L5CBNjtvqcCx1RzFfzs2aUlHNq9D0CzWDISFAwOjQuM"
-NEWS_MONITOR_SHEET_NAME = "RSS_Inbox_v1"          # The tab that contains the news
+NEWS_MONITOR_SHEET_NAME = "RSS_Inbox_v1"
 
 PROOF_INDEX_SHEET_ID = "1187pm0OYz7J0JDJFiKsIGdxZ7i_6vmO2GCO2ae1tUE8"
-PROOF_INDEX_SHEET_NAME = "Sheet1"                 # Default first tab
+PROOF_INDEX_SHEET_NAME = "Sheet1"
 
-# === SHARED DRIVE folders (required for Service Account uploads) ===
-# Root Shared Drive: https://drive.google.com/drive/folders/1LBuEKN9WEHu54i-nFEMfoZngT9_2jmdC
-PHOTOS_FOLDER_ID = "15ROnBvRsdGX91toaFJ1pfhAsNwyD95ce"      # 01_Photos
-CLIPS_FOLDER_ID = "1GgBH6A4GnSj1qY3NoFd5CLajQjq21oqT"       # 02_Video_Clips
-INBOX_FOLDER_ID = "1iE86UG2p7UrWuufXL4zCHOc5xlFR_5x-"        # 03_Inbox
+# Original personal Drive folders (inside POLITICAL MEDIA SYSTEM)
+# These work with OAuth (your own Gmail account)
+PHOTOS_FOLDER_ID = "1sUzgFbRvEQsXNo86RvBctDjiTL-K81OD"      # 01_Photos
+CLIPS_FOLDER_ID  = "11o7ZgVksT6kp-0aT6hf0GQbgFltioEid"      # 02_Video_Clips
+INBOX_FOLDER_ID  = "1dcp8Q6bUxtuyojdzcR3adUoPym9XFs9X"      # 03_Inbox
 
 # How many latest news items to process per run
 MAX_NEWS_PER_RUN = 6
@@ -23,5 +23,5 @@ IMAGES_PER_NEWS = 3
 # Minimum image size (width or height) to accept
 MIN_IMAGE_DIMENSION = 500
 
-# Delay between DuckDuckGo requests (seconds) - be polite
+# Delay between DuckDuckGo requests (seconds)
 SEARCH_DELAY = 2.5

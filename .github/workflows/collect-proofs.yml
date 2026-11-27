@@ -2,9 +2,8 @@ name: Collect Proof Media
 
 on:
   schedule:
-    # Runs every 1 hour
-    - cron: "0 * * * *"
-  workflow_dispatch:   # Manual trigger button
+    - cron: "0 * * * *"   # every hour
+  workflow_dispatch:
 
 jobs:
   collect:
@@ -28,6 +27,8 @@ jobs:
 
       - name: Run Proof Collector
         env:
-          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
         run: |
           python scripts/collect_proofs.py

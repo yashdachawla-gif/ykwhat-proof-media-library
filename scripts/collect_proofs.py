@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """
-YKWHAT Proof Media Library - Automatic Collector
+YKWHAT Proof Media Library - Automatic Collector (OAuth version)
 
-Reads latest news from YKWHAT - News Monitor sheet,
-searches for related images using free DuckDuckGo (ddgs),
-downloads them, renames with the strict Proof_ naming convention,
-uploads to Drive, and logs into Proof Media INDEX.
-
-Fully automatic once Google Service Account is configured.
-No paid API keys required.
+Works with personal Gmail accounts.
+Reads latest news → searches images with ddgs → downloads → renames → uploads to Drive → logs to INDEX.
 """
 
 import os
@@ -22,23 +17,21 @@ from typing import List, Dict, Optional
 
 import requests
 from PIL import Image
-from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseUpload
 from googleapiclient.errors import HttpError
 
-# DuckDuckGo metasearch (free, no API key)
 try:
     from ddgs import DDGS
 except ImportError:
-    from duckduckgo_search import DDGS  # fallback for older name
+    from duckduckgo_search import DDGS
 
-# Local config
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config
 
-# --------------- Logging ---------------
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
@@ -46,28 +39,34 @@ logging.basicConfig(
 )
 log = logging.getLogger("proof-collector")
 
-# --------------- Google Auth ---------------
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/drive",
 ]
 
 def get_credentials():
-    """Load Service Account credentials from environment or file."""
-    sa_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
-    if sa_json:
-        info = json.loads(sa_json)
-        return service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+    """Build credentials from GitHub secrets (OAuth refresh token)."""
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+    refresh_token = os.environ.get("GOOGLE_REFRESH_TOKEN")
 
-    if os.path.exists("service_account.json"):
-        return service_account.Credentials.from_service_account_file(
-            "service_account.json", scopes=SCOPES
+    if not all([client_id, client_secret, refresh_token]):
+        raise RuntimeError(
+            "Missing OAuth secrets. Need GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN"
         )
 
-    raise RuntimeError(
-        "No Google credentials found. "
-        "Set GOOGLE_SERVICE_ACCOUNT_JSON secret or place service_account.json in root."
+    creds = Credentials(
+        token=None,
+        refresh_token=refresh_token,
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=client_id,
+        client_secret=client_secret,
+        scopes=SCOPES,
     )
+
+    # Refresh the access token
+    creds.refresh(Request())
+    return creds
 
 def get_services():
     creds = get_credentials()
@@ -75,9 +74,7 @@ def get_services():
     drive = build("drive", "v3", credentials=creds, cache_discovery=False)
     return sheets, drive
 
-# --------------- Helpers ---------------
 def clean_topic(text: str, max_words: int = 3) -> str:
-    """Create a clean PascalCase short topic from headline."""
     text = re.sub(r"[^a-zA-Z0-9\s]", " ", text)
     words = [w for w in text.split() if len(w) > 2][:max_words]
     if not words:
@@ -99,7 +96,6 @@ def is_good_image(content: bytes) -> bool:
     except Exception:
         return False
 
-# --------------- News Reading ---------------
 def get_latest_news(sheets_service, max_items: int = 6) -> List[Dict]:
     result = sheets_service.spreadsheets().values().get(
         spreadsheetId=config.NEWS_MONITOR_SHEET_ID,
@@ -119,30 +115,22 @@ def get_latest_news(sheets_service, max_items: int = 6) -> List[Dict]:
         if len(row) < 6:
             continue
         news.append({
-            "detected": row[0] if len(row) > 0 else "",
-            "category": row[1] if len(row) > 1 else "",
             "headline": row[2] if len(row) > 2 else "",
-            "publisher": row[3] if len(row) > 3 else "",
-            "published": row[4] if len(row) > 4 else "",
             "url": row[5] if len(row) > 5 else "",
-            "rss_id": row[6] if len(row) > 6 else "",
         })
     return news
 
-# --------------- Image Search (DuckDuckGo - free) ---------------
 def search_images_ddgs(query: str, num: int = 8) -> List[str]:
-    """Free image search via ddgs (DuckDuckGo metasearch). No API key needed."""
     links = []
     try:
         with DDGS() as ddgs:
             results = ddgs.images(
                 query=query,
-                region="in-en",          # India English bias
+                region="in-en",
                 safesearch="moderate",
                 max_results=num,
             )
             for r in results:
-                # Prefer full image URL
                 url = r.get("image") or r.get("url") or r.get("thumbnail")
                 if url and url.startswith("http"):
                     links.append(url)
@@ -151,10 +139,6 @@ def search_images_ddgs(query: str, num: int = 8) -> List[str]:
         log.error(f"ddgs image search failed: {e}")
     return links
 
-def search_images(query: str, num: int = 8) -> List[str]:
-    return search_images_ddgs(query, num)
-
-# --------------- Download & Upload ---------------
 def download_image(url: str) -> Optional[bytes]:
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -162,10 +146,10 @@ def download_image(url: str) -> Optional[bytes]:
         "Referer": "https://duckduckgo.com/",
     }
     try:
-        r = requests.get(url, headers=headers, timeout=18, stream=True)
+        r = requests.get(url, headers=headers, timeout=18)
         r.raise_for_status()
         content = r.content
-        if len(content) < 8_000:
+        if len(content) < 8000:
             return None
         if not is_good_image(content):
             return None
@@ -176,10 +160,7 @@ def download_image(url: str) -> Optional[bytes]:
 
 def upload_to_drive(drive_service, content: bytes, filename: str, folder_id: str, mime: str = "image/jpeg"):
     media = MediaIoBaseUpload(io.BytesIO(content), mimetype=mime, resumable=True)
-    meta = {
-        "name": filename,
-        "parents": [folder_id],
-    }
+    meta = {"name": filename, "parents": [folder_id]}
     try:
         file = drive_service.files().create(
             body=meta,
@@ -204,7 +185,6 @@ def append_to_index(sheets_service, row: List[str]):
     except Exception as e:
         log.error(f"Failed to log to INDEX: {e}")
 
-# --------------- Main Logic ---------------
 def process_news_item(sheets, drive, item: Dict, date_str: str) -> int:
     headline = item.get("headline", "").strip()
     if not headline or len(headline) < 12:
@@ -212,12 +192,13 @@ def process_news_item(sheets, drive, item: Dict, date_str: str) -> int:
 
     log.info(f"Processing: {headline[:90]}...")
 
-    # Better search query for political news photos
-    query = f"{headline} photo"
-    topic = clean_topic(headline, max_words=3)
+    # Clean query for better English results
+    clean_headline = re.sub(r"[^\x00-\x7F]+", " ", headline)  # remove non-ASCII
+    query = f"{clean_headline[:80]} photo india"
+    topic = clean_topic(clean_headline or headline, max_words=3)
 
-    image_urls = search_images(query, num=config.IMAGES_PER_NEWS + 5)
-    time.sleep(config.SEARCH_DELAY)  # polite delay
+    image_urls = search_images_ddgs(query, num=config.IMAGES_PER_NEWS + 6)
+    time.sleep(config.SEARCH_DELAY)
 
     if not image_urls:
         log.warning("No images found for this headline")
@@ -254,7 +235,7 @@ def process_news_item(sheets, drive, item: Dict, date_str: str) -> int:
             "01_Photos",
             link or "",
             topic,
-            "Auto-collected (ddgs)",
+            "Auto-collected (ddgs + OAuth)",
             "No",
             "New",
         ]
@@ -265,7 +246,7 @@ def process_news_item(sheets, drive, item: Dict, date_str: str) -> int:
     return saved
 
 def main():
-    log.info("=== YKWHAT Proof Media Collector started (ddgs free search) ===")
+    log.info("=== YKWHAT Proof Media Collector started (OAuth + ddgs) ===")
 
     try:
         sheets, drive = get_services()
