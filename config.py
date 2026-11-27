@@ -8,9 +8,11 @@ NEWS_MONITOR_SHEET_NAME = "RSS_Inbox_v1"          # The tab that contains the ne
 PROOF_INDEX_SHEET_ID = "1187pm0OYz7J0JDJFiKsIGdxZ7i_6vmO2GCO2ae1tUE8"
 PROOF_INDEX_SHEET_NAME = "Sheet1"                 # Default first tab
 
-PHOTOS_FOLDER_ID = "1sUzgFbRvEQsXNo86RvBctDjiTL-K81OD"
-CLIPS_FOLDER_ID = "11o7ZgVksT6kp-0aT6hf0GQbgFltioEid"
-INBOX_FOLDER_ID = "1dcp8Q6bUxtuyojdzcR3adUoPym9XFs9X"
+# === SHARED DRIVE folders (required for Service Account uploads) ===
+# Root Shared Drive: https://drive.google.com/drive/folders/1LBuEKN9WEHu54i-nFEMfoZngT9_2jmdC
+PHOTOS_FOLDER_ID = "15ROnBvRsdGX91toaFJ1pfhAsNwyD95ce"      # 01_Photos
+CLIPS_FOLDER_ID = "1GgBH6A4GnSj1qY3NoFd5CLajQjq21oqT"       # 02_Video_Clips
+INBOX_FOLDER_ID = "1iE86UG2p7UrWuufXL4zCHOc5xlFR_5x-"        # 03_Inbox
 
 # How many latest news items to process per run
 MAX_NEWS_PER_RUN = 6
