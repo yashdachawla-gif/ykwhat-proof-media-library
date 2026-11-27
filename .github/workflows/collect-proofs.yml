@@ -2,8 +2,8 @@ name: Collect Proof Media
 
 on:
   schedule:
-    # Runs every 4 hours
-    - cron: "0 */4 * * *"
+    # Runs every 1 hour
+    - cron: "0 * * * *"
   workflow_dispatch:   # Manual trigger button
 
 jobs:
